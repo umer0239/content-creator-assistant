@@ -66,6 +66,22 @@ workflows:
           rm -rf lib && cp -r /tmp/keep/lib .
           cp /tmp/keep/pubspec.yaml pubspec.yaml
           rm -f test/widget_test.dart
+      - name: Remove broken timezone plugin
+        script: |
+          python3 - <<'PY'
+          import re
+          p = 'pubspec.yaml'
+          s = open(p, encoding='utf-8').read()
+          s = '\n'.join(l for l in s.split('\n') if 'flutter_timezone' not in l)
+          open(p, 'w', encoding='utf-8').write(s)
+          n = 'lib/services/notification_service.dart'
+          s = open(n, encoding='utf-8').read()
+          s = s.replace("import 'package:flutter_timezone/flutter_timezone.dart';\n", '')
+          s = re.sub(r"\s*try \{\s*tz\.setLocalLocation\(.*?\}\s*catch \(_\) \{\}", '', s, count=1, flags=re.S)
+          s = s.replace('tz.local', 'tz.UTC')
+          open(n, 'w', encoding='utf-8').write(s)
+          print('Timezone plugin removed')
+          PY
       - name: Patch Android settings
         script: |
           python3 - <<'PY'
