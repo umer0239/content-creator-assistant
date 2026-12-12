@@ -6,10 +6,62 @@ workflows:
     environment:
       flutter: stable
     scripts:
+      - name: Rebuild project folders from uploaded files
+        script: |
+          python3 - <<'PY'
+          import os, shutil
+          M = {
+            'main.dart': 'main.dart',
+            'app_state.dart': 'core/app_state.dart',
+            'app_strings.dart': 'core/app_strings.dart',
+            'app_theme.dart': 'core/app_theme.dart',
+            'constants.dart': 'core/constants.dart',
+            'widgets.dart': 'core/widgets.dart',
+            'app_database.dart': 'data/app_database.dart',
+            'models.dart': 'data/models.dart',
+            'repositories.dart': 'data/repositories.dart',
+            'backup_service.dart': 'services/backup_service.dart',
+            'local_storage_service.dart': 'services/local_storage_service.dart',
+            'notification_service.dart': 'services/notification_service.dart',
+            'shell.dart': 'features/shell.dart',
+            'home_screen.dart': 'features/home/home_screen.dart',
+            'quick_create.dart': 'features/home/quick_create.dart',
+            'projects_screen.dart': 'features/projects/projects_screen.dart',
+            'project_studio_screen.dart': 'features/project_studio/project_studio_screen.dart',
+            'studio_ctl.dart': 'features/project_studio/studio_ctl.dart',
+            'overview_tab.dart': 'features/project_studio/overview_tab.dart',
+            'script_tab.dart': 'features/project_studio/script_tab.dart',
+            'media_tab.dart': 'features/project_studio/media_tab.dart',
+            'publish_tab.dart': 'features/project_studio/publish_tab.dart',
+            'teleprompter_screen.dart': 'features/teleprompter/teleprompter_screen.dart',
+            'calendar_screen.dart': 'features/calendar/calendar_screen.dart',
+            'library_screen.dart': 'features/library/library_screen.dart',
+            'settings_screen.dart': 'features/settings/settings_screen.dart',
+            'guide_screen.dart': 'features/settings/guide_screen.dart',
+            'profile_screen.dart': 'features/profile/profile_screen.dart',
+          }
+          found = {}
+          for d, dirs, files in os.walk('.'):
+              dirs[:] = [x for x in dirs if x not in ('.git', 'build')]
+              for f in files:
+                  found.setdefault(f, os.path.join(d, f))
+          missing = []
+          for name, dest in M.items():
+              if name in found:
+                  t = os.path.join('/tmp/keep/lib', dest)
+                  os.makedirs(os.path.dirname(t), exist_ok=True)
+                  shutil.copy(found[name], t)
+              else:
+                  missing.append(name)
+          if 'pubspec.yaml' not in found:
+              raise SystemExit('pubspec.yaml not found in repo')
+          shutil.copy(found['pubspec.yaml'], '/tmp/keep/pubspec.yaml')
+          if missing:
+              raise SystemExit('Missing files: ' + ', '.join(missing))
+          print('Project rebuilt OK')
+          PY
       - name: Create Android project around my code
         script: |
-          mkdir -p /tmp/keep
-          cp -r lib pubspec.yaml /tmp/keep/
           flutter create --org com.creatorflow --project-name creatorflow --platforms=android .
           rm -rf lib && cp -r /tmp/keep/lib .
           cp /tmp/keep/pubspec.yaml pubspec.yaml
