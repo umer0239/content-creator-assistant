@@ -2,7 +2,6 @@ workflows:
   android-apk:
     name: CreatorFlow APK
     instance_type: mac_mini_m2
-
     max_build_duration: 30
     environment:
       flutter: stable
@@ -16,7 +15,35 @@ workflows:
           cp /tmp/keep/pubspec.yaml pubspec.yaml
           rm -f test/widget_test.dart
       - name: Patch Android settings
-        script: python3 tool/patch_android.py
+        script: |
+          python3 - <<'PY'
+          import os
+          m = 'android/app/src/main/AndroidManifest.xml'
+          s = open(m, encoding='utf-8').read()
+          perms = '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/><uses-permission android:name="android.permission.VIBRATE"/>'
+          recv = '<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>'
+          view = '<intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>'
+          s = s.replace('<application', perms + '<application', 1)
+          s = s.replace('</application>', recv + '</application>', 1)
+          if '</queries>' in s:
+              s = s.replace('</queries>', view + '</queries>', 1)
+          else:
+              s = s.replace('</manifest>', '<queries>' + view + '</queries></manifest>', 1)
+          open(m, 'w', encoding='utf-8').write(s)
+          kts = 'android/app/build.gradle.kts'
+          grv = 'android/app/build.gradle'
+          if os.path.exists(kts):
+              g = open(kts, encoding='utf-8').read()
+              g = g.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+              g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")\n}\n'
+              open(kts, 'w', encoding='utf-8').write(g)
+          else:
+              g = open(grv, encoding='utf-8').read()
+              g = g.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+              g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'\n}\n"
+              open(grv, 'w', encoding='utf-8').write(g)
+          print('Android patched')
+          PY
       - name: Get packages
         script: flutter pub get
       - name: Build APK
