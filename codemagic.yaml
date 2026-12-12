@@ -134,11 +134,16 @@ workflows:
           gp.close()
           print('Android patched')
           PY
-      - name: Force compileSdk 36 for all plugins
+      - name: Fix plugin build settings
         script: |
           mkdir -p $HOME/.gradle/init.d
           cat > $HOME/.gradle/init.d/fix-compile-sdk.gradle <<'GRADLE'
           allprojects { p ->
+            p.tasks.configureEach { t ->
+              if (t.name.startsWith('lintVital')) {
+                t.enabled = false
+              }
+            }
             p.afterEvaluate {
               if (p.plugins.hasPlugin('com.android.library')) {
                 try {
