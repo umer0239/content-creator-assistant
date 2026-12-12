@@ -63,7 +63,8 @@ workflows:
       - name: Create Android project around my code
         script: |
           flutter create --org com.creatorflow --project-name creatorflow --platforms=android .
-          rm -rf lib && cp -r /tmp/keep/lib .
+          rm -rf lib
+          cp -r /tmp/keep/lib .
           cp /tmp/keep/pubspec.yaml pubspec.yaml
           rm -f test/widget_test.dart
       - name: Remove broken timezone plugin
@@ -72,12 +73,14 @@ workflows:
           import re
           p = 'pubspec.yaml'
           s = open(p, encoding='utf-8').read()
-          s = '\n'.join(l for l in s.split('\n') if 'flutter_timezone' not in l)
-          open(p, 'w', encoding='utf-8').write(s)
+          lines = [l for l in s.split('\n') if 'flutter_timezone' not in l]
+          open(p, 'w', encoding='utf-8').write('\n'.join(lines))
           n = 'lib/services/notification_service.dart'
           s = open(n, encoding='utf-8').read()
-          s = s.replace("import 'package:flutter_timezone/flutter_timezone.dart';\n", '')
-          s = re.sub(r"\s*try \{\s*tz\.setLocalLocation\(.*?\}\s*catch \(_\) \{\}", '', s, count=1, flags=re.S)
+          imp = "import 'package:flutter_timezone/flutter_timezone.dart';\n"
+          s = s.replace(imp, '')
+          pat = r"\s*try \{\s*tz\.setLocalLocation\(.*?\}\s*catch \(_\) \{\}"
+          s = re.sub(pat, '', s, count=1, flags=re.S)
           s = s.replace('tz.local', 'tz.UTC')
           open(n, 'w', encoding='utf-8').write(s)
           print('Timezone plugin removed')
@@ -88,12 +91,69 @@ workflows:
           import os
           m = 'android/app/src/main/AndroidManifest.xml'
           s = open(m, encoding='utf-8').read()
-          perms = '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/><uses-permission android:name="android.permission.VIBRATE"/>'
-          recv = '<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/><receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>'
-          view = '<intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>'
+          P = 'android.permission.'
+          perms = ''
+          for n in ['POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED', 'VIBRATE']:
+              perms += '<uses-permission android:name="' + P + n + '"/>'
+          R = 'com.dexterous.flutterlocalnotifications.'
+          recv = '<receiver android:exported="false" '
+          recv += 'android:name="' + R + 'ScheduledNotificationReceiver"/>'
+          recv += '<receiver android:exported="false" '
+          recv += 'android:name="' + R + 'ScheduledNotificationBootReceiver">'
+          recv += '<intent-filter>'
+          recv += '<action android:name="android.intent.action.BOOT_COMPLETED"/>'
+          recv += '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>'
+          recv += '</intent-filter></receiver>'
+          view = '<intent><action android:name="android.intent.action.VIEW"/>'
+          view += '<data android:scheme="https"/></intent>'
           s = s.replace('<application', perms + '<application', 1)
           s = s.replace('</application>', recv + '</application>', 1)
           if '</queries>' in s:
               s = s.replace('</queries>', view + '</queries>', 1)
           else:
-              s = s.replace('</manifest>', '<queries>' + view +
+              q = '<queries>' + view + '</queries>'
+              s = s.replace('</manifest>', q + '</manifest>', 1)
+          open(m, 'w', encoding='utf-8').write(s)
+          kts = 'android/app/build.gradle.kts'
+          grv = 'android/app/build.gradle'
+          lib = 'com.android.tools:desugar_jdk_libs:2.0.4'
+          if os.path.exists(kts):
+              g = open(kts, encoding='utf-8').read()
+              flag = 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true'
+              g = g.replace('compileOptions {', flag, 1)
+              g += '\ndependencies {\n    coreLibraryDesugaring("' + lib + '")\n}\n'
+              open(kts, 'w', encoding='utf-8').write(g)
+          else:
+              g = open(grv, encoding='utf-8').read()
+              flag = 'compileOptions {\n        coreLibraryDesugaringEnabled true'
+              g = g.replace('compileOptions {', flag, 1)
+              g += "\ndependencies {\n    coreLibraryDesugaring '" + lib + "'\n}\n"
+              open(grv, 'w', encoding='utf-8').write(g)
+          gp = open('android/gradle.properties', 'a', encoding='utf-8')
+          gp.write('\nkotlin.jvm.target.validation.mode=warning\n')
+          gp.close()
+          print('Android patched')
+          PY
+      - name: Force compileSdk 36 for all plugins
+        script: |
+          mkdir -p $HOME/.gradle/init.d
+          cat > $HOME/.gradle/init.d/fix-compile-sdk.gradle <<'GRADLE'
+          allprojects { p ->
+            p.afterEvaluate {
+              if (p.plugins.hasPlugin('com.android.library')) {
+                try {
+                  p.android.compileSdk = 36
+                } catch (Throwable t) {
+                  p.android.compileSdkVersion(36)
+                }
+              }
+            }
+          }
+          GRADLE
+          cat $HOME/.gradle/init.d/fix-compile-sdk.gradle
+      - name: Get packages
+        script: flutter pub get
+      - name: Build APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
